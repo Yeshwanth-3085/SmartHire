@@ -1,0 +1,239 @@
+{% extends "admin_base.html" %}
+{% block title %}SmartHire — Job Roles{% endblock %}
+{% block nav_roles %}active{% endblock %}
+
+{% block content %}
+<div class="page-header">
+    <div>
+        <h1 class="page-title">Job Roles</h1>
+        <p class="page-subtitle">Manage job positions and required skills</p>
+    </div>
+    <button class="btn btn-primary" onclick="openModal()">+ Add Job Role</button>
+</div>
+
+<!-- Job Roles Grid -->
+<div class="stats-grid" id="roles-grid">
+    <div class="loading-overlay">
+        <div class="spinner"></div>
+        <div>Loading roles...</div>
+    </div>
+</div>
+
+<!-- Add/Edit Modal -->
+<div class="modal-overlay" id="role-modal">
+    <div class="modal">
+        <div class="modal-header">
+            <h3 class="modal-title" id="modal-title">Add Job Role</h3>
+            <button class="modal-close" onclick="closeModal()">✕</button>
+        </div>
+        <form id="role-form" onsubmit="saveRole(event)">
+            <input type="hidden" id="role-id" value="">
+            <div class="form-group">
+                <label class="form-label" for="role-title">Job Title</label>
+                <input type="text" id="role-title" class="form-input" placeholder="e.g. Backend Developer" required>
+            </div>
+            <div class="form-group">
+                <label class="form-label" for="role-description">Description</label>
+                <textarea id="role-description" class="form-textarea" placeholder="Describe the role responsibilities and requirements..."></textarea>
+            </div>
+            <div class="form-group">
+                <label class="form-label">Required Skills</label>
+                <div class="tags-container" id="skills-tags" onclick="document.getElementById('skill-input').focus()">
+                    <input type="text" id="skill-input" class="tags-input" placeholder="Type a skill and press Enter...">
+                </div>
+                <input type="hidden" id="skills-hidden" value="[]">
+            </div>
+            <div class="form-group">
+                <label class="form-label" for="role-experience">Experience Level</label>
+                <select id="role-experience" class="form-select">
+                    <option value="any">Any Level</option>
+                    <option value="junior">Junior (0-2 years)</option>
+                    <option value="mid">Mid-Level (2-5 years)</option>
+                    <option value="senior">Senior (5+ years)</option>
+                </select>
+            </div>
+            <div class="modal-actions">
+                <button type="button" class="btn btn-secondary" onclick="closeModal()">Cancel</button>
+                <button type="submit" class="btn btn-primary">Save Role</button>
+            </div>
+        </form>
+    </div>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+    let currentSkills = [];
+
+    // ─── Tags Input Logic ───
+    const skillInput = document.getElementById('skill-input');
+    const skillsContainer = document.getElementById('skills-tags');
+
+    skillInput.addEventListener('keydown', (e) => {
+        if (e.key === 'Enter' || e.key === ',') {
+            e.preventDefault();
+            const skill = skillInput.value.trim();
+            if (skill && !currentSkills.includes(skill)) {
+                currentSkills.push(skill);
+                renderTags();
+            }
+            skillInput.value = '';
+        }
+        if (e.key === 'Backspace' && !skillInput.value && currentSkills.length > 0) {
+            currentSkills.pop();
+            renderTags();
+        }
+    });
+
+    function renderTags() {
+        const tags = skillsContainer.querySelectorAll('.tag');
+        tags.forEach(t => t.remove());
+        currentSkills.forEach((skill, idx) => {
+            const tag = document.createElement('span');
+            tag.className = 'tag';
+            tag.innerHTML = `${skill} <span class="tag-remove" onclick="removeSkill(${idx})">×</span>`;
+            skillsContainer.insertBefore(tag, skillInput);
+        });
+        document.getElementById('skills-hidden').value = JSON.stringify(currentSkills);
+    }
+
+    function removeSkill(idx) {
+        currentSkills.splice(idx, 1);
+        renderTags();
+    }
+
+    // ─── Modal ───
+    function openModal(role = null) {
+        const modal = document.getElementById('role-modal');
+        const title = document.getElementById('modal-title');
+
+        if (role) {
+            title.textContent = 'Edit Job Role';
+            document.getElementById('role-id').value = role.id;
+            document.getElementById('role-title').value = role.title;
+            document.getElementById('role-description').value = role.description || '';
+            document.getElementById('role-experience').value = role.experience_level || 'any';
+            currentSkills = [...(role.required_skills || [])];
+        } else {
+            title.textContent = 'Add Job Role';
+            document.getElementById('role-form').reset();
+            document.getElementById('role-id').value = '';
+            currentSkills = [];
+        }
+        renderTags();
+        modal.classList.add('active');
+    }
+
+    function closeModal() {
+        document.getElementById('role-modal').classList.remove('active');
+    }
+
+    // ─── Save Role ───
+    async function saveRole(e) {
+        e.preventDefault();
+        const id = document.getElementById('role-id').value;
+        const data = {
+            title: document.getElementById('role-title').value,
+            description: document.getElementById('role-description').value,
+            required_skills: currentSkills,
+            experience_level: document.getElementById('role-experience').value,
+            is_active: true,
+        };
+
+        try {
+            if (id) {
+                await api(`/api/job-roles/${id}`, { method: 'PUT', body: JSON.stringify(data) });
+                showToast('Job role updated!', 'success');
+            } else {
+                await api('/api/job-roles', { method: 'POST', body: JSON.stringify(data) });
+                showToast('Job role created!', 'success');
+            }
+            closeModal();
+            loadRoles();
+        } catch (err) {
+            // error shown by api()
+        }
+    }
+
+    // ─── Delete Role ───
+    async function deleteRole(id) {
+        if (!confirm('Delete this job role?')) return;
+        try {
+            await api(`/api/job-roles/${id}`, { method: 'DELETE' });
+            showToast('Job role deleted', 'success');
+            loadRoles();
+        } catch (err) {}
+    }
+
+    // ─── Toggle Active ───
+    async function toggleRole(id, currentlyActive) {
+        try {
+            await api(`/api/job-roles/${id}`, {
+                method: 'PUT',
+                body: JSON.stringify({ is_active: !currentlyActive }),
+            });
+            showToast(currentlyActive ? 'Role deactivated' : 'Role activated', 'success');
+            loadRoles();
+        } catch (err) {}
+    }
+
+    // ─── Load Roles ───
+    async function loadRoles() {
+        try {
+            const roles = await api('/api/job-roles');
+            const grid = document.getElementById('roles-grid');
+
+            if (roles.length === 0) {
+                grid.innerHTML = `
+                    <div class="empty-state" style="grid-column: 1/-1;">
+                        <div class="icon">💼</div>
+                        <div class="title">No job roles yet</div>
+                        <div>Click "Add Job Role" to create your first position.</div>
+                    </div>`;
+                return;
+            }
+
+            grid.innerHTML = roles.map(role => `
+                <div class="card" style="opacity: ${role.is_active ? 1 : 0.5}">
+                    <div class="card-header">
+                        <h3 class="card-title">${role.title}</h3>
+                        <span class="badge ${role.is_active ? 'badge-completed' : 'badge-cancelled'}">
+                            ${role.is_active ? 'Active' : 'Inactive'}
+                        </span>
+                    </div>
+                    <p style="font-size: 13px; color: var(--text-secondary); margin-bottom: 12px; line-height: 1.5;">
+                        ${role.description ? role.description.substring(0, 120) + (role.description.length > 120 ? '...' : '') : 'No description'}
+                    </p>
+                    <div style="margin-bottom: 12px;">
+                        <div style="font-size: 12px; color: var(--text-muted); margin-bottom: 6px;">Required Skills</div>
+                        <div style="display: flex; flex-wrap: wrap; gap: 4px;">
+                            ${(role.required_skills || []).map(s =>
+                                `<span class="badge badge-skill">${s}</span>`
+                            ).join('')}
+                            ${(!role.required_skills || role.required_skills.length === 0)
+                                ? '<span style="font-size: 13px; color: var(--text-muted);">No skills defined</span>'
+                                : ''
+                            }
+                        </div>
+                    </div>
+                    <div style="font-size: 12px; color: var(--text-muted); margin-bottom: 16px;">
+                        Experience: ${role.experience_level || 'Any'} · Created ${formatDate(role.created_at)}
+                    </div>
+                    <div style="display: flex; gap: 8px;">
+                        <button class="btn btn-sm btn-secondary" onclick='openModal(${JSON.stringify(role)})'>Edit</button>
+                        <button class="btn btn-sm btn-secondary" onclick="toggleRole(${role.id}, ${role.is_active})">
+                            ${role.is_active ? 'Deactivate' : 'Activate'}
+                        </button>
+                        <button class="btn btn-sm btn-danger" onclick="deleteRole(${role.id})">Delete</button>
+                    </div>
+                </div>
+            `).join('');
+
+        } catch (err) {
+            console.error('Load roles error:', err);
+        }
+    }
+
+    loadRoles();
+</script>
+{% endblock %}

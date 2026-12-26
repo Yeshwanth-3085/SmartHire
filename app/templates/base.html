@@ -1,0 +1,103 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <meta name="description" content="SmartHire - AI Powered Interview And Resume Analyzer">
+    <title>{% block title %}SmartHire{% endblock %}</title>
+    <link rel="stylesheet" href="/static/css/styles.css">
+    <link rel="icon" type="image/png" href="/static/favicon.png">
+    <style>
+        .applicant-main {
+            min-height: 100vh;
+            display: flex;
+            flex-direction: column;
+            background-color: var(--bg-body);
+        }
+    </style>
+    {% block head %}{% endblock %}
+    <script>document.documentElement.setAttribute('data-theme', localStorage.getItem('theme') || 'dark');</script>
+</head>
+<body>
+    <!-- Theme Toggle (floating) -->
+    <button class="theme-toggle" id="theme-toggle" title="Toggle theme" style="position:fixed;top:16px;right:16px;">🌙</button>
+    <div class="applicant-main">
+        <!-- Main Content -->
+        <main class="main-content" style="margin-left: 0; max-width: 100%;">
+            {% block content %}{% endblock %}
+        </main>
+    </div>
+
+    <!-- Toast Container -->
+    <div class="toast-container" id="toast-container"></div>
+
+    <!-- Shared JS utilities -->
+    <script>
+        // ─── Toast Notifications ───
+        function showToast(message, type = 'info') {
+            const container = document.getElementById('toast-container');
+            const toast = document.createElement('div');
+            toast.className = `toast toast-${type}`;
+            toast.textContent = message;
+            container.appendChild(toast);
+            setTimeout(() => {
+                toast.style.opacity = '0';
+                toast.style.transform = 'translateX(100px)';
+                setTimeout(() => toast.remove(), 300);
+            }, 3500);
+        }
+
+        // ─── Fetch Helper ───
+        async function api(url, options = {}) {
+            try {
+                const response = await fetch(url, {
+                    headers: { 'Content-Type': 'application/json', ...options.headers },
+                    ...options,
+                });
+                if (!response.ok) {
+                    const err = await response.json().catch(() => ({}));
+                    throw new Error(err.detail || `HTTP ${response.status}`);
+                }
+                if (response.status === 204) return null;
+                return await response.json();
+            } catch (error) {
+                showToast(error.message, 'error');
+                throw error;
+            }
+        }
+
+        // ─── Format Date ───
+        function formatDate(dateStr) {
+            if (!dateStr) return '—';
+            // Ensure JS treats the timestamp as UTC (backend stores UTC without 'Z')
+            if (!dateStr.endsWith('Z') && !dateStr.includes('+')) dateStr += 'Z';
+            const d = new Date(dateStr);
+            return d.toLocaleDateString('en-US', {
+                month: 'short', day: 'numeric', year: 'numeric',
+                hour: '2-digit', minute: '2-digit'
+            });
+        }
+
+        // ─── Status Badge ───
+        function statusBadge(status) {
+            return `<span class="badge badge-status badge-${status}">${status.replace('_', ' ')}</span>`;
+        }
+
+        // ─── Theme Toggle ───
+        (function() {
+            const btn = document.getElementById('theme-toggle');
+            function applyTheme(t) {
+                document.documentElement.setAttribute('data-theme', t);
+                localStorage.setItem('theme', t);
+                btn.textContent = t === 'light' ? '☀️' : '🌙';
+            }
+            applyTheme(localStorage.getItem('theme') || 'dark');
+            btn.addEventListener('click', () => {
+                applyTheme(document.documentElement.getAttribute('data-theme') === 'dark' ? 'light' : 'dark');
+            });
+        })();
+    </script>
+
+    {% block scripts %}{% endblock %}
+</body>
+</html>

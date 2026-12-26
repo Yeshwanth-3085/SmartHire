@@ -1,0 +1,553 @@
+{% extends "base.html" %}
+{% block title %}SmartHire — Interview Room{% endblock %}
+
+{% block head %}
+<style>
+    /* Proctoring Panel */
+    .proctor-panel {
+        position: fixed; top: 68px; right: 16px; z-index: 100;
+        display: flex; flex-direction: column; gap: 8px; align-items: flex-end;
+    }
+    .proctor-cam {
+        width: 180px; aspect-ratio: 4/3; border-radius: var(--radius-md);
+        overflow: hidden; border: 2px solid var(--border-glass);
+        background: #000; position: relative;
+    }
+    .proctor-cam video { width: 100%; height: 100%; object-fit: cover; transform: scaleX(-1); }
+    .proctor-cam .cam-status {
+        position: absolute; bottom: 4px; left: 4px;
+        font-size: 10px; padding: 2px 8px; border-radius: 10px;
+        font-weight: 700; text-transform: uppercase; letter-spacing: 0.5px;
+    }
+    .cam-status.on { background: rgba(52,211,153,0.2); color: var(--accent-green); }
+    .cam-status.off { background: rgba(244,63,94,0.2); color: var(--accent-red); }
+    .proctor-warnings {
+        background: var(--bg-card); backdrop-filter: blur(12px);
+        border: 1px solid var(--border-glass); border-radius: var(--radius-md);
+        padding: 8px 12px; font-size: 12px; max-width: 220px;
+    }
+    .proctor-warnings .warn-item {
+        display: flex; align-items: center; gap: 6px;
+        padding: 4px 0; color: var(--text-secondary);
+    }
+    .proctor-warnings .warn-item.alert { color: var(--accent-red); font-weight: 600; }
+    .proctor-warning-toast {
+        position: fixed; top: 50%; left: 50%; transform: translate(-50%, -50%);
+        background: rgba(244,63,94,0.95); color: #fff; padding: 20px 32px;
+        border-radius: var(--radius-lg); font-weight: 700; font-size: 16px;
+        z-index: 200; display: none; animation: fadeIn 0.3s ease;
+        text-align: center; box-shadow: 0 8px 32px rgba(244,63,94,0.3);
+    }
+</style>
+{% endblock %}
+
+{% block content %}
+<div class="interview-container" data-interview-id="{{ interview_id }}">
+    <!-- Header -->
+    <div class="interview-header" id="interview-header">
+        <a href="#" onclick="if(confirm('Are you sure you want to leave? Your interview progress may be lost.')) window.location='/';" style="color: var(--text-muted); text-decoration: none; font-size: 14px;">← Leave Interview Process</a>
+        <h1 class="page-title mt-2">AI Interview Room</h1>
+        <p class="page-subtitle" id="interview-subtitle">Preparing your interview...</p>
+    </div>
+
+    <!-- Proctoring Panel -->
+    <div class="proctor-panel" id="proctor-panel">
+        <div class="proctor-cam" id="proctor-cam">
+            <video id="proctor-video" autoplay muted playsinline></video>
+            <div class="cam-status off" id="cam-status">Camera Off</div>
+        </div>
+        <div class="proctor-warnings" id="proctor-warnings">
+            <div class="warn-item" id="tab-warn">
+                <span>👁️</span>
+                <span>Tab switches: <strong id="tab-switch-count">0</strong></span>
+            </div>
+            <div class="warn-item" id="cam-warn" style="display:none;">
+                <span>⚠️</span>
+                <span id="cam-warn-text">Camera access denied</span>
+            </div>
+        </div>
+    </div>
+
+    <!-- Tab-switch warning overlay -->
+    <div class="proctor-warning-toast" id="tab-warning-toast">
+        ⚠️ Tab switching detected!<br>
+        <span style="font-size:13px; font-weight:400;">Please stay on this tab during your interview.</span>
+    </div>
+
+    <!-- Progress -->
+    <div class="interview-progress" id="progress-section" style="display: none;">
+        <div class="progress-bar-bg">
+            <div class="progress-bar-fill" id="progress-fill" style="width: 0%;"></div>
+        </div>
+        <div class="progress-info">
+            <span id="progress-skill">—</span>
+            <span id="progress-count">Question 0 / 0</span>
+        </div>
+    </div>
+
+    <!-- AI Avatar -->
+    <div class="ai-avatar" id="ai-avatar">
+        <div class="waveform">
+            <div class="bar"></div>
+            <div class="bar"></div>
+            <div class="bar"></div>
+            <div class="bar"></div>
+            <div class="bar"></div>
+        </div>
+    </div>
+
+    <!-- Status Message -->
+    <div id="status-message" class="text-center mb-3" style="color: var(--text-secondary); font-size: 15px;">
+        Connecting to interview server...
+    </div>
+
+    <!-- Question Area -->
+    <div class="question-area" id="question-area" style="display: none;">
+        <div class="question-meta" id="question-meta"></div>
+        <div class="question-text" id="question-text"></div>
+    </div>
+
+    <!-- Answer Area -->
+    <div class="answer-area" id="answer-area" style="display: none;">
+        <div style="font-size: 13px; color: var(--text-muted); margin-bottom: 8px; text-transform: uppercase; letter-spacing: 1px;">
+            Your Answer
+        </div>
+        <div class="answer-display" id="answer-display">
+            <span style="color: var(--text-muted); font-style: italic;">Click the microphone or type your answer below...</span>
+        </div>
+        <div style="margin-bottom: 12px;">
+            <textarea id="answer-input" class="form-textarea" placeholder="Type your answer here (or use the microphone)..." style="min-height: 60px;"></textarea>
+        </div>
+        <div class="answer-controls">
+            <button class="mic-btn" id="mic-btn" title="Click to start speaking" onclick="toggleRecording()">🎤</button>
+            <button class="btn btn-primary" id="submit-answer-btn" onclick="submitAnswer()">Submit Answer →</button>
+        </div>
+    </div>
+
+    <!-- Score Feedback (shown after each answer) -->
+    <div id="score-section" style="display: none;"></div>
+
+    <!-- Elaborate prompt -->
+    <div id="elaborate-section" style="display: none;" class="card mb-3">
+        <p id="elaborate-message" style="color: var(--accent-yellow); font-weight: 500;"></p>
+        <div class="mt-2">
+            <textarea id="elaborate-input" class="form-textarea" placeholder="Please elaborate..."></textarea>
+            <button class="btn btn-primary mt-1" onclick="submitElaboration()">Submit →</button>
+        </div>
+    </div>
+
+    <!-- Completion Screen -->
+    <div id="complete-section" style="display: none;" class="text-center">
+        <div style="font-size: 64px; margin-bottom: 16px;">🎉</div>
+        <h2 style="margin-bottom: 8px;">Interview Complete!</h2>
+        <p style="color: var(--text-secondary); margin-bottom: 24px;" id="complete-message"></p>
+        <div class="score-number" style="font-size: 56px; margin-bottom: 24px;" id="final-score"></div>
+        <div id="final-skill-scores" style="max-width: 500px; margin: 0 auto 24px;"></div>
+        <a id="report-link" href="#" class="btn btn-primary">View Detailed Report →</a>
+    </div>
+
+    <!-- Start Button (shown when interview is pending) -->
+    <div id="start-section" class="text-center" style="display: none;">
+        <button class="btn btn-primary" onclick="beginInterview()" style="padding: 14px 40px; font-size: 16px;">
+            🎙️ Start Interview
+        </button>
+    </div>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+    const INTERVIEW_ID = parseInt(document.querySelector('.interview-container').dataset.interviewId);
+    let ws = null;
+    let isRecording = false;
+    let recognition = null;
+    let currentAnswer = '';
+    let waitingForAnswer = false;
+    let totalSkills = 0;
+    let currentSkillNum = 0;
+    let questionNum = 0;
+
+    // ─── Speech Synthesis (TTS) ───
+    function speak(text) {
+        return new Promise((resolve) => {
+            if (!('speechSynthesis' in window)) {
+                resolve();
+                return;
+            }
+            window.speechSynthesis.cancel();
+            const utterance = new SpeechSynthesisUtterance(text);
+            utterance.rate = 0.95;
+            utterance.pitch = 1.0;
+            utterance.volume = 1.0;
+
+            // Try to use a good English voice
+            const voices = window.speechSynthesis.getVoices();
+            const preferred = voices.find(v => v.name.includes('Google') && v.lang.startsWith('en'))
+                || voices.find(v => v.lang.startsWith('en-US'))
+                || voices.find(v => v.lang.startsWith('en'));
+            if (preferred) utterance.voice = preferred;
+
+            const avatar = document.getElementById('ai-avatar');
+            avatar.classList.add('speaking');
+
+            utterance.onend = () => {
+                avatar.classList.remove('speaking');
+                resolve();
+            };
+            utterance.onerror = () => {
+                avatar.classList.remove('speaking');
+                resolve();
+            };
+
+            window.speechSynthesis.speak(utterance);
+        });
+    }
+
+    // Load voices
+    if ('speechSynthesis' in window) {
+        speechSynthesis.getVoices();
+        speechSynthesis.onvoiceschanged = () => speechSynthesis.getVoices();
+    }
+
+    // ─── Speech Recognition (STT) ───
+    function setupRecognition() {
+        const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
+        if (!SpeechRecognition) return null;
+
+        const recog = new SpeechRecognition();
+        recog.continuous = true;
+        recog.interimResults = true;
+        recog.lang = 'en-US';
+
+        recog.onresult = (event) => {
+            let interimTranscript = '';
+            let finalTranscript = '';
+            for (let i = event.resultIndex; i < event.results.length; i++) {
+                const transcript = event.results[i][0].transcript;
+                if (event.results[i].isFinal) {
+                    finalTranscript += transcript;
+                } else {
+                    interimTranscript += transcript;
+                }
+            }
+            if (finalTranscript) {
+                currentAnswer += (currentAnswer ? ' ' : '') + finalTranscript;
+            }
+            document.getElementById('answer-display').innerHTML =
+                `<span>${currentAnswer}</span><span style="color: var(--text-muted); font-style: italic;">${interimTranscript}</span>`;
+            document.getElementById('answer-input').value = currentAnswer + interimTranscript;
+        };
+
+        recog.onend = () => {
+            if (isRecording) {
+                try { recog.start(); } catch(e) {}
+            }
+        };
+
+        recog.onerror = (e) => {
+            if (e.error !== 'no-speech' && e.error !== 'aborted') {
+                console.error('Speech recognition error:', e.error);
+            }
+        };
+
+        return recog;
+    }
+
+    recognition = setupRecognition();
+
+    function toggleRecording() {
+        const btn = document.getElementById('mic-btn');
+        if (isRecording) {
+            isRecording = false;
+            btn.classList.remove('recording');
+            btn.textContent = '🎤';
+            if (recognition) recognition.stop();
+        } else {
+            isRecording = true;
+            btn.classList.add('recording');
+            btn.textContent = '⏹️';
+            currentAnswer = document.getElementById('answer-input').value || '';
+            if (recognition) {
+                try { recognition.start(); } catch(e) {}
+            }
+        }
+    }
+
+    // ─── WebSocket Connection ───
+    function connectWebSocket() {
+        const protocol = location.protocol === 'https:' ? 'wss:' : 'ws:';
+        ws = new WebSocket(`${protocol}//${location.host}/ws/interview/${INTERVIEW_ID}`);
+
+        ws.onopen = () => {
+            document.getElementById('status-message').textContent = 'Connected! Waiting to begin...';
+            document.getElementById('start-section').style.display = 'block';
+        };
+
+        ws.onmessage = (event) => {
+            const data = JSON.parse(event.data);
+            handleMessage(data);
+        };
+
+        ws.onclose = () => {
+            document.getElementById('status-message').textContent = 'Disconnected from server.';
+        };
+
+        ws.onerror = (error) => {
+            console.error('WebSocket error:', error);
+            showToast('Connection error. Please refresh.', 'error');
+        };
+    }
+
+    function beginInterview() {
+        document.getElementById('start-section').style.display = 'none';
+        document.getElementById('status-message').textContent = 'Interview starting...';
+        // The WebSocket handler starts the question flow on connect
+        // Since we already connected, send a ready signal
+        ws.send(JSON.stringify({ type: 'ready' }));
+    }
+
+    // ─── Handle WebSocket Messages ───
+    async function handleMessage(data) {
+        switch (data.type) {
+            case 'connected':
+                totalSkills = data.total_skills || 0;
+                document.getElementById('interview-subtitle').textContent =
+                    `${data.job_title} — ${data.candidate_name}`;
+                document.getElementById('status-message').textContent =
+                    data.message || 'Get ready for your interview!';
+                break;
+
+            case 'skill_change':
+                currentSkillNum = data.skill_number;
+                document.getElementById('progress-section').style.display = 'block';
+                document.getElementById('progress-skill').textContent =
+                    `Skill ${data.skill_number}/${data.total_skills}: ${data.skill}`;
+                document.getElementById('status-message').textContent = data.message;
+                break;
+
+            case 'question':
+                questionNum = data.question_number || questionNum + 1;
+                const pct = totalSkills > 0 ? ((currentSkillNum - 1) / totalSkills * 100) : 0;
+                document.getElementById('progress-fill').style.width = `${pct}%`;
+                document.getElementById('progress-count').textContent = `Question ${questionNum}`;
+
+                // Show question
+                document.getElementById('question-area').style.display = 'block';
+                document.getElementById('question-meta').innerHTML = `
+                    <span class="badge badge-skill">${data.skill}</span>
+                    <span class="badge badge-${data.difficulty}">${data.difficulty.toUpperCase()}</span>
+                `;
+                document.getElementById('question-text').textContent = data.question_text;
+
+                // Reset answer area
+                document.getElementById('answer-area').style.display = 'block';
+                document.getElementById('score-section').style.display = 'none';
+                document.getElementById('elaborate-section').style.display = 'none';
+                document.getElementById('answer-display').innerHTML =
+                    '<span style="color: var(--text-muted); font-style: italic;">Listening for your answer...</span>';
+                document.getElementById('answer-input').value = '';
+                currentAnswer = '';
+                waitingForAnswer = true;
+
+                document.getElementById('status-message').textContent = 'AI is asking a question...';
+
+                // Speak the question
+                await speak(data.question_text);
+
+                document.getElementById('status-message').textContent = "Your turn — speak or type your answer.";
+                document.getElementById('submit-answer-btn').disabled = false;
+                break;
+
+            case 'elaborate':
+                document.getElementById('elaborate-section').style.display = 'block';
+                document.getElementById('elaborate-message').textContent = data.message;
+                break;
+
+            case 'scored':
+                waitingForAnswer = false;
+                document.getElementById('status-message').textContent = 'Answer scored. Next question coming...';
+
+                const scoreColor = data.score >= 7 ? 'var(--accent-green)' :
+                                   data.score >= 4 ? 'var(--accent-yellow)' : 'var(--accent-red)';
+
+                document.getElementById('score-section').style.display = 'block';
+                document.getElementById('score-section').innerHTML = `
+                    <div class="score-feedback">
+                        <div style="display: flex; align-items: center; gap: 16px; margin-bottom: 12px;">
+                            <div class="score-number">${data.score.toFixed(1)}</div>
+                            <div style="font-size: 14px; color: var(--text-muted);">/ 10</div>
+                        </div>
+                        <div style="display: flex; gap: 16px; margin-bottom: 12px; flex-wrap: wrap;">
+                            <div style="font-size: 13px;">
+                                <span style="color: var(--text-muted);">Relevance:</span>
+                                <span style="color: ${scoreColor}; font-weight: 600;">${data.relevance}/10</span>
+                            </div>
+                            <div style="font-size: 13px;">
+                                <span style="color: var(--text-muted);">Accuracy:</span>
+                                <span style="color: ${scoreColor}; font-weight: 600;">${data.accuracy}/10</span>
+                            </div>
+                            <div style="font-size: 13px;">
+                                <span style="color: var(--text-muted);">Depth:</span>
+                                <span style="color: ${scoreColor}; font-weight: 600;">${data.depth}/10</span>
+                            </div>
+                        </div>
+                        <p style="font-size: 14px; color: var(--text-secondary); line-height: 1.6;">${data.feedback}</p>
+                    </div>
+                `;
+                break;
+
+            case 'level_result':
+                document.getElementById('status-message').textContent = data.message;
+                break;
+
+            case 'timeout':
+                showToast(data.message, 'info');
+                break;
+
+            case 'complete':
+                document.getElementById('progress-fill').style.width = '100%';
+                document.getElementById('question-area').style.display = 'none';
+                document.getElementById('answer-area').style.display = 'none';
+                document.getElementById('score-section').style.display = 'none';
+                document.getElementById('status-message').style.display = 'none';
+                document.getElementById('ai-avatar').style.display = 'none';
+
+                document.getElementById('complete-section').style.display = 'block';
+                document.getElementById('final-score').textContent = `${data.score_percentage}%`;
+                document.getElementById('complete-message').textContent =
+                    `You answered ${data.total_questions} questions across ${totalSkills} skill areas.`;
+                document.getElementById('report-link').href = `/interview/${INTERVIEW_ID}/report`;
+
+                // Skill score bars
+                const skillBars = Object.entries(data.skill_scores || {}).map(([skill, info]) => {
+                    const barColor = info.percentage >= 70 ? 'var(--accent-green)' :
+                                     info.percentage >= 40 ? 'var(--accent-yellow)' : 'var(--accent-red)';
+                    return `
+                        <div class="skill-bar-container">
+                            <div class="skill-bar-header">
+                                <span>${skill} <span class="badge badge-${info.level_reached}" style="font-size: 10px;">${info.level_reached}</span></span>
+                                <span style="color: var(--text-muted);">${info.percentage}%</span>
+                            </div>
+                            <div class="skill-bar-bg">
+                                <div class="skill-bar-fill" style="width: ${info.percentage}%; background: ${barColor};"></div>
+                            </div>
+                        </div>
+                    `;
+                }).join('');
+                document.getElementById('final-skill-scores').innerHTML = skillBars;
+                break;
+
+            case 'error':
+                showToast(data.message, 'error');
+                break;
+
+            case 'pong':
+                break;
+        }
+    }
+
+    // ─── Submit Answer ───
+    function submitAnswer() {
+        if (!waitingForAnswer) return;
+
+        // Stop recording if active
+        if (isRecording) toggleRecording();
+
+        const answer = document.getElementById('answer-input').value.trim() || currentAnswer.trim();
+        if (!answer) {
+            showToast('Please provide an answer', 'error');
+            return;
+        }
+
+        ws.send(JSON.stringify({ type: 'answer', text: answer, is_final: true }));
+        document.getElementById('submit-answer-btn').disabled = true;
+        document.getElementById('status-message').textContent = 'AI is evaluating your answer...';
+        document.getElementById('answer-display').innerHTML = `<span>${answer}</span>`;
+        waitingForAnswer = false;
+    }
+
+    function submitElaboration() {
+        const text = document.getElementById('elaborate-input').value.trim();
+        if (!text) return;
+        ws.send(JSON.stringify({ type: 'answer', text: text, is_final: true }));
+        document.getElementById('elaborate-section').style.display = 'none';
+        document.getElementById('status-message').textContent = 'Evaluating elaborated answer...';
+    }
+
+    // ─── Ping to keep connection alive ───
+    setInterval(() => {
+        if (ws && ws.readyState === WebSocket.OPEN) {
+            ws.send(JSON.stringify({ type: 'ping' }));
+        }
+    }, 30000);
+
+    // ═══════════════════════════════════════
+    // ─── PROCTORING MODULE ───
+    // ═══════════════════════════════════════
+
+    let tabSwitchCount = 0;
+    let cameraStream = null;
+
+    // ─── Webcam Setup ───
+    async function initCamera() {
+        try {
+            const stream = await navigator.mediaDevices.getUserMedia({ video: true, audio: false });
+            cameraStream = stream;
+            const video = document.getElementById('proctor-video');
+            video.srcObject = stream;
+            try { await video.play(); } catch(e) { console.warn('Autoplay prevented', e); }
+            document.getElementById('cam-status').className = 'cam-status on';
+            document.getElementById('cam-status').textContent = 'Camera On';
+            document.getElementById('cam-warn').style.display = 'none';
+        } catch (err) {
+            console.warn('Camera initialization failed:', err);
+            let errMsg = 'Camera access denied';
+            if (err.name === 'NotReadableError' || err.name === 'TrackStartError') {
+                errMsg = 'Camera in use by another app (e.g., Zoom/Skype). Please close it.';
+            } else if (err.name === 'NotFoundError') {
+                errMsg = 'No camera hardware found/detected.';
+            } else if (err.name === 'NotAllowedError') {
+                errMsg = 'Permission blocked in browser settings. Please click the lock icon in the URL bar to reset.';
+            }
+            document.getElementById('cam-status').className = 'cam-status off';
+            document.getElementById('cam-status').textContent = 'Camera Off';
+            document.getElementById('cam-warn').style.display = 'flex';
+            document.getElementById('cam-warn-text').textContent = errMsg;
+            
+            // Show toast for clarity
+            showToast(errMsg, 'error');
+        }
+    }
+
+    // ─── Tab Switch Detection (Page Visibility API) ───
+    document.addEventListener('visibilitychange', () => {
+        if (document.visibilityState === 'hidden') {
+            tabSwitchCount++;
+            document.getElementById('tab-switch-count').textContent = tabSwitchCount;
+            document.getElementById('tab-warn').classList.add('alert');
+
+            // Show warning toast
+            const toast = document.getElementById('tab-warning-toast');
+            toast.style.display = 'block';
+
+            // Send warning via WebSocket if connected
+            if (ws && ws.readyState === WebSocket.OPEN) {
+                ws.send(JSON.stringify({
+                    type: 'proctor_warning',
+                    warning: 'tab_switch',
+                    count: tabSwitchCount
+                }));
+            }
+        } else {
+            // Hide warning after returning
+            setTimeout(() => {
+                document.getElementById('tab-warning-toast').style.display = 'none';
+            }, 2000);
+        }
+    });
+
+    // ─── Initialize ───
+    initCamera();
+    connectWebSocket();
+</script>
+{% endblock %}

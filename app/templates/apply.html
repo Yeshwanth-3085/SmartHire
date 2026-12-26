@@ -1,0 +1,291 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>SmartHire — Apply for Job</title>
+    <link rel="stylesheet" href="/static/css/styles.css">
+    <link rel="icon" type="image/png" href="/static/favicon.png">
+    <style>
+        .apply-container { max-width: 720px; margin: 0 auto; padding: 32px 20px; }
+        .apply-header { text-align: center; margin-bottom: 40px; }
+        .apply-header .logo { display: inline-flex; align-items: center; gap: 10px; margin-bottom: 12px; }
+        .apply-header .logo-icon { width: 40px; height: 40px; font-size: 20px; }
+        .step-indicator { display: flex; justify-content: center; gap: 8px; margin-bottom: 40px; }
+        .step { display: flex; align-items: center; gap: 8px; font-size: 13px; color: var(--text-muted); font-weight: 600; }
+        .step.active { color: var(--accent-blue); }
+        .step.done { color: var(--accent-green); }
+        .step-num {
+            width: 28px; height: 28px; border-radius: 50%; display: flex; align-items: center; justify-content: center;
+            font-size: 13px; font-weight: 700; border: 2px solid var(--border-glass);
+        }
+        .step.active .step-num { border-color: var(--accent-blue); background: rgba(102,126,234,0.15); color: var(--accent-blue); }
+        .step.done .step-num { border-color: var(--accent-green); background: rgba(52,211,153,0.15); color: var(--accent-green); }
+        .step-divider { width: 40px; height: 2px; background: var(--border-glass); align-self: center; }
+        .apply-step { display: none; }
+        .apply-step.active { display: block; animation: fadeIn 0.3s ease; }
+        .back-home { display: inline-block; margin-bottom: 16px; color: var(--text-muted); font-size: 14px; text-decoration: none; }
+        .back-home:hover { color: var(--text-primary); }
+    </style>
+    <script>document.documentElement.setAttribute('data-theme', localStorage.getItem('theme') || 'dark');</script>
+</head>
+<body>
+    <button class="theme-toggle" id="theme-toggle" title="Toggle theme" style="position:fixed;top:16px;right:16px;">🌙</button>
+    <div class="apply-container">
+        <a href="/" class="back-home">← Back to Home</a>
+
+        <div class="apply-header">
+            <div class="logo">
+                <div class="logo-icon">⚡</div>
+                <span class="logo-text">SmartHire</span>
+            </div>
+            <h1 class="page-title">Apply for a Position</h1>
+            <p class="page-subtitle">Upload your resume, select a role, and start your AI interview</p>
+        </div>
+
+        <!-- Step Indicator -->
+        <div class="step-indicator">
+            <div class="step active" id="step-ind-1"><span class="step-num">1</span> Upload Resume</div>
+            <div class="step-divider"></div>
+            <div class="step" id="step-ind-2"><span class="step-num">2</span> Select Role</div>
+            <div class="step-divider"></div>
+            <div class="step" id="step-ind-3"><span class="step-num">3</span> Start Interview</div>
+        </div>
+
+        <!-- Step 1: Upload Resume -->
+        <div class="apply-step active" id="step-1">
+            <div class="card">
+                <h2 class="card-title mb-2">Upload Your Resume</h2>
+                <p style="color: var(--text-secondary); font-size: 14px; margin-bottom: 20px;">
+                    Our AI will parse your resume and extract your skills automatically.
+                </p>
+                <div class="upload-zone" id="upload-zone" onclick="document.getElementById('resume-file').click()">
+                    <div class="upload-icon">📄</div>
+                    <div class="upload-text">
+                        <strong>Click to upload</strong> or drag and drop<br>
+                        PDF or DOCX (max 10MB)
+                    </div>
+                    <div id="file-name" style="margin-top: 10px; color: var(--accent-green); font-weight: 600;"></div>
+                </div>
+                <input type="file" id="resume-file" accept=".pdf,.docx,.doc" style="display: none;" onchange="onFileSelect(this)">
+                <div class="mt-2" style="text-align: right;">
+                    <button class="btn btn-primary" id="upload-btn" onclick="uploadResume()">Upload & Parse →</button>
+                </div>
+            </div>
+        </div>
+
+        <!-- Step 2: Select Job Role -->
+        <div class="apply-step" id="step-2">
+            <div class="card mb-3">
+                <h2 class="card-title mb-1">Your Profile</h2>
+                <div id="profile-info"></div>
+            </div>
+            <div class="card">
+                <h2 class="card-title mb-2">Select a Job Role</h2>
+                <p style="color: var(--text-secondary); font-size: 14px; margin-bottom: 20px;">
+                    Choose the position you're applying for. We'll match your skills against the requirements.
+                </p>
+                <div id="roles-list"></div>
+                <div id="skill-match-info" class="mt-2"></div>
+                <div class="mt-2" style="text-align: right;">
+                    <button class="btn btn-secondary" onclick="goToStep(1)">← Back</button>
+                    <button class="btn btn-success" id="start-btn" onclick="startInterview()" disabled>Start Interview →</button>
+                </div>
+            </div>
+        </div>
+
+        <!-- Step 3: Redirecting -->
+        <div class="apply-step" id="step-3">
+            <div class="card text-center" style="padding: 60px;">
+                <div class="spinner" style="margin: 0 auto 20px;"></div>
+                <h2>Preparing your interview...</h2>
+                <p style="color: var(--text-secondary);">You will be redirected to the interview room.</p>
+            </div>
+        </div>
+    </div>
+
+    <!-- Toast Container -->
+    <div class="toast-container" id="toast-container"></div>
+
+    <script>
+        let candidateData = null;
+        let selectedRoleId = null;
+        let allRoles = [];
+
+        function showToast(message, type = 'info') {
+            const container = document.getElementById('toast-container');
+            const toast = document.createElement('div');
+            toast.className = `toast toast-${type}`;
+            toast.textContent = message;
+            container.appendChild(toast);
+            setTimeout(() => { toast.style.opacity = '0'; setTimeout(() => toast.remove(), 300); }, 3500);
+        }
+
+        // ─── Step Navigation ───
+        function goToStep(n) {
+            document.querySelectorAll('.apply-step').forEach(s => s.classList.remove('active'));
+            document.getElementById(`step-${n}`).classList.add('active');
+            for (let i = 1; i <= 3; i++) {
+                const ind = document.getElementById(`step-ind-${i}`);
+                ind.classList.remove('active', 'done');
+                if (i < n) ind.classList.add('done');
+                else if (i === n) ind.classList.add('active');
+            }
+        }
+
+        // ─── File Upload ───
+        function onFileSelect(input) {
+            document.getElementById('file-name').textContent = input.files[0] ? input.files[0].name : '';
+        }
+
+        const uploadZone = document.getElementById('upload-zone');
+        uploadZone.addEventListener('dragover', e => { e.preventDefault(); uploadZone.classList.add('dragover'); });
+        uploadZone.addEventListener('dragleave', () => uploadZone.classList.remove('dragover'));
+        uploadZone.addEventListener('drop', e => {
+            e.preventDefault(); uploadZone.classList.remove('dragover');
+            if (e.dataTransfer.files.length) {
+                document.getElementById('resume-file').files = e.dataTransfer.files;
+                document.getElementById('file-name').textContent = e.dataTransfer.files[0].name;
+            }
+        });
+
+        async function uploadResume() {
+            const fileInput = document.getElementById('resume-file');
+            if (!fileInput.files.length) { showToast('Please select a file', 'error'); return; }
+
+            const btn = document.getElementById('upload-btn');
+            btn.textContent = 'Parsing...'; btn.disabled = true;
+
+            const formData = new FormData();
+            formData.append('resume', fileInput.files[0]);
+
+            try {
+                const response = await fetch('/api/candidates', { method: 'POST', body: formData });
+                if (!response.ok) { const err = await response.json().catch(() => ({})); throw new Error(err.detail || 'Upload failed'); }
+                candidateData = await response.json();
+                showToast(`Resume parsed! Found ${candidateData.extracted_skills.length} skills.`, 'success');
+
+                // Show profile
+                document.getElementById('profile-info').innerHTML = `
+                    <div style="padding: 16px; background: var(--bg-glass); border-radius: var(--radius-md);">
+                        <div style="font-weight: 600; font-size: 16px; margin-bottom: 6px;">${candidateData.name || 'Candidate'}</div>
+                        <div style="font-size: 13px; color: var(--text-secondary); margin-bottom: 10px;">${candidateData.email || ''}</div>
+                        <div style="display: flex; flex-wrap: wrap; gap: 4px;">
+                            ${candidateData.extracted_skills.slice(0, 12).map(s =>
+                                `<span class="badge badge-skill">${s}</span>`
+                            ).join('')}
+                            ${candidateData.extracted_skills.length > 12 ? `<span class="badge badge-skill">+${candidateData.extracted_skills.length - 12} more</span>` : ''}
+                        </div>
+                    </div>
+                `;
+
+                // Load roles and go to step 2
+                await loadRoles();
+                goToStep(2);
+            } catch (error) {
+                showToast(error.message, 'error');
+            } finally {
+                btn.textContent = 'Upload & Parse →'; btn.disabled = false;
+            }
+        }
+
+        // ─── Load Job Roles ───
+        async function loadRoles() {
+            try {
+                const response = await fetch('/api/job-roles');
+                allRoles = await response.json();
+                const activeRoles = allRoles.filter(r => r.is_active);
+
+                if (activeRoles.length === 0) {
+                    document.getElementById('roles-list').innerHTML = `
+                        <div class="empty-state" style="padding: 30px;">
+                            <div class="icon">💼</div>
+                            <div class="title">No open positions</div>
+                            <div>Please check back later.</div>
+                        </div>`;
+                    return;
+                }
+
+                document.getElementById('roles-list').innerHTML = activeRoles.map(role => `
+                    <div class="card" style="margin-bottom: 12px; cursor: pointer; padding: 16px; border: 2px solid ${selectedRoleId === role.id ? 'var(--accent-blue)' : 'var(--border-glass)'};"
+                         onclick="selectRole(${role.id})" id="role-card-${role.id}">
+                        <div style="display: flex; justify-content: space-between; align-items: center;">
+                            <div>
+                                <h3 style="font-size: 16px; font-weight: 600; margin-bottom: 4px;">${role.title}</h3>
+                                <p style="font-size: 13px; color: var(--text-secondary); margin-bottom: 8px;">${role.description ? role.description.substring(0, 100) : ''}</p>
+                                <div style="display: flex; flex-wrap: wrap; gap: 3px;">
+                                    ${(role.required_skills || []).map(s => `<span class="badge badge-skill">${s}</span>`).join('')}
+                                </div>
+                            </div>
+                            <div style="font-size: 12px; color: var(--text-muted);">${role.experience_level || 'Any'}</div>
+                        </div>
+                    </div>
+                `).join('');
+            } catch (err) {
+                showToast('Failed to load job roles', 'error');
+            }
+        }
+
+        function selectRole(roleId) {
+            selectedRoleId = roleId;
+            document.querySelectorAll('[id^="role-card-"]').forEach(el => {
+                el.style.borderColor = 'var(--border-glass)';
+            });
+            document.getElementById(`role-card-${roleId}`).style.borderColor = 'var(--accent-blue)';
+            document.getElementById('start-btn').disabled = false;
+
+            // Show skill match
+            const role = allRoles.find(r => r.id === roleId);
+            if (role && candidateData) {
+                const candidateSkills = candidateData.extracted_skills.map(s => s.toLowerCase());
+                const required = role.required_skills || [];
+                const matched = required.filter(s => candidateSkills.includes(s.toLowerCase()));
+                const pct = required.length ? Math.round((matched.length / required.length) * 100) : 0;
+
+                document.getElementById('skill-match-info').innerHTML = `
+                    <div style="padding: 12px; background: var(--bg-glass); border-radius: var(--radius-md);">
+                        <div style="font-size: 13px; color: var(--text-secondary);">
+                            Skill Match: <strong style="color: ${pct >= 60 ? 'var(--accent-green)' : 'var(--accent-yellow)'};">${pct}%</strong>
+                            (${matched.length}/${required.length} skills)
+                        </div>
+                    </div>`;
+            }
+        }
+
+        // ─── Start Interview ───
+        async function startInterview() {
+            if (!candidateData || !selectedRoleId) return;
+
+            goToStep(3);
+
+            try {
+                const response = await fetch('/api/interviews/start', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ candidate_id: candidateData.id, job_role_id: selectedRoleId }),
+                });
+                if (!response.ok) { const err = await response.json().catch(() => ({})); throw new Error(err.detail || 'Failed'); }
+                const interview = await response.json();
+                setTimeout(() => { window.location.href = `/interview/${interview.id}`; }, 1000);
+            } catch (error) {
+                showToast(error.message, 'error');
+                goToStep(2);
+            }
+        }
+    </script>
+    <script>
+        (function() {
+            const btn = document.getElementById('theme-toggle');
+            function applyTheme(t) {
+                document.documentElement.setAttribute('data-theme', t);
+                localStorage.setItem('theme', t);
+                btn.textContent = t === 'light' ? '☀️' : '🌙';
+            }
+            applyTheme(localStorage.getItem('theme') || 'dark');
+            btn.addEventListener('click', () => {
+                applyTheme(document.documentElement.getAttribute('data-theme') === 'dark' ? 'light' : 'dark');
+            });
+        })();
+    </script>
+</body>
+</html>

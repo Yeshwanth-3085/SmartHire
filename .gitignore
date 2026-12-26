@@ -1,0 +1,6 @@
+venv/
+.env
+media/
+smarthire.db
+__pycache__/
+*.py[cod]

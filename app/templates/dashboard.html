@@ -1,0 +1,135 @@
+{% extends "admin_base.html" %}
+{% block title %}SmartHire — Dashboard{% endblock %}
+{% block nav_dashboard %}active{% endblock %}
+
+{% block content %}
+<div class="page-header">
+    <div>
+        <h1 class="page-title">Dashboard</h1>
+        <p class="page-subtitle">Overview of your hiring pipeline</p>
+    </div>
+</div>
+
+<!-- Stats Grid -->
+<div class="stats-grid" id="stats-grid">
+    <div class="stat-card blue">
+        <div class="stat-icon blue">💼</div>
+        <div class="stat-value" id="stat-roles">—</div>
+        <div class="stat-label">Active Job Roles</div>
+    </div>
+    <div class="stat-card purple">
+        <div class="stat-icon purple">👥</div>
+        <div class="stat-value" id="stat-candidates">—</div>
+        <div class="stat-label">Total Candidates</div>
+    </div>
+    <div class="stat-card green">
+        <div class="stat-icon green">✅</div>
+        <div class="stat-value" id="stat-completed">—</div>
+        <div class="stat-label">Completed Interviews</div>
+    </div>
+    <div class="stat-card yellow">
+        <div class="stat-icon yellow">📈</div>
+        <div class="stat-value" id="stat-avg-score">—</div>
+        <div class="stat-label">Average Score</div>
+    </div>
+</div>
+
+<!-- Recent Interviews -->
+<div class="card">
+    <div class="card-header">
+        <h2 class="card-title">Recent Interviews</h2>
+        <a href="/admin/candidates" class="btn btn-sm btn-secondary">View All</a>
+    </div>
+    <div class="table-container">
+        <table>
+            <thead>
+                <tr>
+                    <th>Candidate</th>
+                    <th>Job Role</th>
+                    <th>Status</th>
+                    <th>Score</th>
+                    <th>Date</th>
+                    <th>Actions</th>
+                </tr>
+            </thead>
+            <tbody id="recent-interviews-body">
+                <tr>
+                    <td colspan="6">
+                        <div class="loading-overlay">
+                            <div class="spinner"></div>
+                            <div>Loading data...</div>
+                        </div>
+                    </td>
+                </tr>
+            </tbody>
+        </table>
+    </div>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+    async function loadDashboard() {
+        try {
+            const stats = await api('/api/dashboard/stats');
+
+            document.getElementById('stat-roles').textContent = stats.active_roles || 0;
+            document.getElementById('stat-candidates').textContent = stats.total_candidates || 0;
+            document.getElementById('stat-completed').textContent = stats.completed_interviews || 0;
+            document.getElementById('stat-avg-score').textContent =
+                stats.average_score ? `${stats.average_score}%` : '—';
+
+            const tbody = document.getElementById('recent-interviews-body');
+
+            if (!stats.recent_interviews || stats.recent_interviews.length === 0) {
+                tbody.innerHTML = `
+                    <tr><td colspan="6">
+                        <div class="empty-state">
+                            <div class="icon">📋</div>
+                            <div class="title">No interviews yet</div>
+                            <div>Upload candidate resumes and start interviews to see data here.</div>
+                        </div>
+                    </td></tr>`;
+                return;
+            }
+
+            tbody.innerHTML = stats.recent_interviews.map(i => `
+                <tr>
+                    <td><strong>${i.candidate_name || 'Unknown'}</strong></td>
+                    <td>${i.job_role_title || 'Unknown'}</td>
+                    <td>${statusBadge(i.status)}</td>
+                    <td>${i.status === 'completed' ? `<strong>${i.score_percentage}%</strong>` : '—'}</td>
+                    <td>${formatDate(i.created_at)}</td>
+                    <td>
+                        <div style="display: flex; gap: 6px;">
+                            ${i.status === 'completed'
+                                ? `<a href="/admin/interview/${i.id}/report" class="btn btn-sm btn-secondary">Report</a>`
+                                : i.status === 'pending'
+                                ? `<a href="/interview/${i.id}" class="btn btn-sm btn-primary">Start</a>`
+                                : ''
+                            }
+                            <button class="btn btn-sm btn-danger" onclick="deleteInterview(${i.id})" title="Delete Interview">✕</button>
+                        </div>
+                    </td>
+                </tr>
+            `).join('');
+
+        } catch (error) {
+            console.error('Dashboard load error:', error);
+        }
+    }
+
+    async function deleteInterview(id) {
+        if (!confirm('Are you sure you want to permanently delete this interview?')) return;
+        try {
+            await api(`/api/interviews/${id}`, { method: 'DELETE' });
+            showToast('Interview deleted successfully', 'success');
+            loadDashboard(); // Refresh table
+        } catch (err) {
+            console.error('Delete interview error:', err);
+        }
+    }
+
+    loadDashboard();
+</script>
+{% endblock %}
